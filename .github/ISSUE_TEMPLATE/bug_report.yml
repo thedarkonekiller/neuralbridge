@@ -1,0 +1,63 @@
+name: Bug Report
+description: Report a bug or unexpected behavior in NeuralBridge
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for taking the time to report a bug in **NeuralBridge**!
+
+  - type: dropdown
+    id: mc_version
+    attributes:
+      label: Minecraft / NeoForge Version
+      description: Which version are you using?
+      options:
+        - "26.2 (NeoForge)"
+        - "26.1 (NeoForge)"
+        - "1.21.1 (NeoForge)"
+    validations:
+      required: true
+
+  - type: checkboxes
+    id: modules
+    attributes:
+      label: Affected Module(s)
+      options:
+        - label: NeuralBridge Core
+        - label: NeuralBridge Probe
+        - label: NeuralBridge Lens
+
+  - type: input
+    id: mcp_client
+    attributes:
+      label: MCP Client
+      description: e.g. Claude Desktop, Antigravity, Cursor
+      placeholder: Antigravity / Cursor / Claude Desktop
+
+  - type: textarea
+    id: description
+    attributes:
+      label: Bug Description
+      description: Clear and concise description of what happened.
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to Reproduce
+      placeholder: |
+        1. Start Minecraft with NeuralBridge...
+        2. Call MCP tool '...'
+        3. See error...
+    validations:
+      required: true
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: Relevant Logs
+      description: Paste any relevant log output or stack traces (automatically formatted as code).
+      render: shell

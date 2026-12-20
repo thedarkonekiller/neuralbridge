@@ -1,0 +1,41 @@
+name: Feature Request
+description: Suggest a new feature, MCP tool, or improvement for NeuralBridge
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for suggesting an improvement to **NeuralBridge**!
+
+  - type: checkboxes
+    id: modules
+    attributes:
+      label: Target Module(s)
+      options:
+        - label: NeuralBridge Core
+        - label: NeuralBridge Probe
+        - label: NeuralBridge Lens
+        - label: Documentation / MCP Config
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem or Use Case
+      description: Describe what you're trying to accomplish.
+    validations:
+      required: true
+
+  - type: textarea
+    id: solution
+    attributes:
+      label: Proposed Solution
+      description: Describe the feature, tool name, inputs, or behavior you'd like to see.
+    validations:
+      required: true
+
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives Considered
+      description: Any alternative solutions or workarounds you've considered.
