@@ -63,6 +63,16 @@ Add the following entry to your MCP client configuration file:
 
 ---
 
+## Guides & Tutorials
+
+Step-by-step workflows with ready-to-copy prompts:
+
+1. [Guide 1: Testing and Debugging Your Mod with NeuralBridge Probe](docs/guide-1-probe-debugging.md) — List registries, place test blocks, inspect Energy/Item/Fluid capabilities & NBT with `inspect_block`, and read crashes with `get_recent_logs`.
+2. [Guide 2: Clean CurseForge & Modrinth Screenshots with NeuralBridge Lens](docs/guide-2-clean-screenshots.md) — Frame high-angle HUD-free hero shots with `capture_clean_screenshot` and retrieve PNGs from `neuralbridge_media/`.
+3. [Guide 3: Spotlight Cinematics & Automated Player Tutorials](docs/guide-3-cinematics-and-docs.md) — Fly smooth Catmull-Rom arcs with `play_camera_spline` and turn your captures into player documentation with Claude/Gemini.
+
+---
+
 ## Issues & Feedback
 
 Found a bug or have a feature request? Please open an issue using the provided templates in `.github/ISSUE_TEMPLATE/`:
