@@ -1,0 +1,45 @@
+// NeuralBridge Test Kit: runs qaServer, qaClient1 and, with "clients": 2, qaClient2, from testkit.json.
+//
+// Apply it after the ModDevGradle plugin (net.neoforged.moddev), in the build file of the project that runs the game:
+//     apply from: "$rootDir/testkit/gradle/nb-testkit.gradle"
+//
+// testkit.json is read at the root of the build. Prepare the instances with testkit/scripts/nb-setup.ps1, then start
+// each run in its own terminal: gradlew runQaServer, gradlew runQaClient1...
+
+import groovy.json.JsonSlurper
+
+def configFile = rootProject.file('testkit.json')
+if (!configFile.file) {
+    throw new GradleException("nb-testkit: missing ${configFile}")
+}
+// Windows PowerShell may have saved the file with a byte order mark
+def config = new JsonSlurper().parseText(configFile.getText('UTF-8').replace('\uFEFF', ''))
+['modId', 'minecraftVersion'].each {
+    if (!config[it]) {
+        throw new GradleException("nb-testkit: missing field '${it}' in ${configFile}")
+    }
+}
+
+def target = rootProject.project(config.runProject ?: ':')
+def neoForge = target.extensions.findByName('neoForge')
+if (neoForge == null) {
+    throw new GradleException("nb-testkit: apply this script after the net.neoforged.moddev plugin of ${target} (see 'runProject' in ${configFile})")
+}
+
+def qaRoot = rootProject.file(config.qaRoot ?: "../_qa-run/${config.minecraftVersion}")
+
+neoForge.runs.create('qaServer') {
+    server()
+    gameDirectory.set(new File(qaRoot, 'server'))
+    programArgument '--nogui'
+    systemProperty 'neoforge.enabledGameTestNamespaces', config.modId
+}
+
+(1..(config.clients ?: 1)).each { n ->
+    neoForge.runs.create("qaClient${n}") {
+        client()
+        gameDirectory.set(new File(qaRoot, "client${n}"))
+        programArguments.addAll '--username', "QA${n}".toString()
+        systemProperty 'neoforge.enabledGameTestNamespaces', config.modId
+    }
+}

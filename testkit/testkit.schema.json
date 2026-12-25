@@ -1,0 +1,79 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "NeuralBridge Test Kit configuration (testkit.json)",
+  "description": "Placed at the root of the mod project. Relative paths start from the folder of testkit.json.",
+  "type": "object",
+  "required": ["modId", "minecraftVersion", "neuralbridgeJars"],
+  "additionalProperties": false,
+  "properties": {
+    "$schema": {
+      "type": "string"
+    },
+    "modId": {
+      "description": "Id of the mod that the Gradle run loads from source. Its jar is never copied into the instances.",
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_]{1,63}$"
+    },
+    "minecraftVersion": {
+      "description": "Exact Minecraft version, as written in the names of the NeuralBridge jars.",
+      "type": "string",
+      "minLength": 1,
+      "examples": ["1.21.1", "26.1.2", "26.2"]
+    },
+    "neuralbridgeJars": {
+      "description": "Folder that contains the NeuralBridge Core, Probe and Lens jars. The kit downloads nothing.",
+      "type": "string",
+      "minLength": 1
+    },
+    "qaRoot": {
+      "description": "Folder of the game instances. Default: ../_qa-run/<minecraftVersion>. Give each mod its own folder if several projects sit side by side.",
+      "type": "string",
+      "minLength": 1
+    },
+    "modJars": {
+      "description": "Folder of the built jars of your other mods. The latest version of each one is copied.",
+      "type": "string",
+      "minLength": 1,
+      "default": "build/libs"
+    },
+    "excludeModJars": {
+      "description": "Mod ids of modJars that must not be copied, such as a library already loaded by the Gradle run.",
+      "type": "array",
+      "items": { "type": "string", "minLength": 1 },
+      "default": []
+    },
+    "profiles": {
+      "description": "Sets of third-party mods: each name lists folders of jars that you provide. The profile \"bare\", without any third-party mod, always exists.",
+      "type": "object",
+      "additionalProperties": {
+        "type": "array",
+        "items": { "type": "string", "minLength": 1 }
+      },
+      "default": { "bare": [] },
+      "examples": [{ "bare": [], "full": ["../testmods/26.2"] }]
+    },
+    "clients": {
+      "description": "Number of game clients.",
+      "type": "integer",
+      "enum": [1, 2],
+      "default": 1
+    },
+    "ports": {
+      "description": "MCP port of each instance, always on 127.0.0.1. All different.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "server": { "type": "integer", "minimum": 1024, "maximum": 65535, "default": 25580 },
+        "client1": { "type": "integer", "minimum": 1024, "maximum": 65535, "default": 25581 },
+        "client2": { "type": "integer", "minimum": 1024, "maximum": 65535, "default": 25582 }
+      }
+    },
+    "runProject": {
+      "description": "Gradle path of the project that runs the game. Default: the root project.",
+      "type": "string",
+      "pattern": "^:",
+      "default": ":",
+      "examples": [":my-mod"]
+    }
+  }
+}
