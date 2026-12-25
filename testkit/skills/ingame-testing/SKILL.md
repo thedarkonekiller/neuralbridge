@@ -19,6 +19,8 @@ The bench: a dedicated server and one or two real clients, each with its own Neu
 
    `bare` = no third-party mod; other profiles are declared in testkit.json.
 
+   If testkit.json has `modJars`, build those mods first (the jar task of the project; its CLAUDE.md or README may name it). The script copies the jars that are there, however old: a stale jar tests old code.
+
    The server needs the Minecraft EULA. Add `-AcceptEula` only after the user has said, in this conversation, that they accept https://aka.ms/MinecraftEULA; asking for tests is not accepting it. Until then, run what needs no server with `-Instances client1` and ask.
 
 2. **Start** each instance as its own background command: `./gradlew runQaServer`, `./gradlew runQaClient1` (and `runQaClient2` with `"clients": 2`); prefix with `runProject` of testkit.json if it has one (`:mymod:runQaClient1`). A run ends only when its game closes, so never wait for it in the foreground. The first launch downloads for several minutes; `--offline` works afterwards.

@@ -49,7 +49,7 @@ Relative paths start from its folder. Schema: [`testkit.schema.json`](testkit.sc
 | `minecraftVersion` | required | as written in the NeuralBridge jar names |
 | `neuralbridgeJars` | required | folder of the NeuralBridge jars |
 | `qaRoot` | `../_qa-run/<version>` | game folders; give each mod its own if several projects sit side by side |
-| `modJars` | `build/libs` | built jars of your other mods |
+| `modJars` | `build/libs` | built jars of your other mods; rebuild them before `nb-setup.ps1`, stale ones are copied as they are |
 | `excludeModJars` | `[]` | mod ids of `modJars` not to copy |
 | `profiles` | `{"bare": []}` | named sets of folders of third-party jars that you provide |
 | `clients` | `1` | 1 or 2 |
