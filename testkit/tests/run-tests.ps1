@@ -618,6 +618,27 @@ function Read-Mcp([string]$dir) { return (Read-Text (Join-Path $dir '.mcp.json')
 
 function Get-Names($object) { return @($object.PSObject.Properties.Name | Sort-Object) -join ', ' }
 
+$tests['init-after-crlf-checkout'] = {
+    $p = New-Mod 'init-crlf'
+    Assert-Ok (Invoke-Init $p)
+    # what a checkout does with core.autocrlf=true, the default of Git for Windows
+    $installed = @(Get-ChildItem -LiteralPath (Join-Path $p 'testkit'), (Join-Path $p '.claude') -Recurse -File)
+    foreach ($file in $installed) { Write-Text $file.FullName ((Read-Text $file.FullName) -replace "`r?`n", "`r`n") }
+    $checkedOut = Get-Snapshot $p
+
+    $run = Invoke-Init $p
+    Assert-Ok $run
+    Assert ($run.Out.Contains('0 installed, 0 updated')) "identical files reported as changed:`n$($run.Out)"
+    Assert ((Get-Snapshot $p) -eq $checkedOut) 'identical files were rewritten'
+
+    # a real difference is still replaced
+    $readme = Join-Path $p 'testkit/README.md'
+    Write-Text $readme ((Read-Text $readme) + "old line`r`n")
+    $run = Invoke-Init $p
+    Assert ($run.Out.Contains('updated testkit/README.md')) "changed file not updated:`n$($run.Out)"
+    Assert (-not (Read-Text $readme).Contains('old line')) 'changed file not replaced'
+}
+
 $tests['init-idempotent'] = {
     $p = New-Mod ('init ' + [char]0xE9 + ' [1]')
     $before = Read-Text (Join-Path $p 'build.gradle')

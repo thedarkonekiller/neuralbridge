@@ -42,13 +42,17 @@ function Write-File([string]$path, [byte[]]$bytes) {
     [System.IO.File]::WriteAllBytes($path, $bytes)
 }
 
+# Content with LF line endings, one character per byte: Git may have checked the files out with CRLF
+function Read-Content([byte[]]$bytes) {
+    return [System.Text.Encoding]::GetEncoding(28591).GetString($bytes).Replace("`r`n", "`n")
+}
+
 # 'installed', 'updated' or 'unchanged'
 function Install-File([string]$source, [string]$destination) {
     $bytes = [System.IO.File]::ReadAllBytes($source)
     $state = 'installed'
     if (Test-Path -LiteralPath $destination -PathType Leaf) {
-        $old = [System.IO.File]::ReadAllBytes($destination)
-        if ([Convert]::ToBase64String($old) -ceq [Convert]::ToBase64String($bytes)) { return 'unchanged' }
+        if ((Read-Content ([System.IO.File]::ReadAllBytes($destination))) -ceq (Read-Content $bytes)) { return 'unchanged' }
         $state = 'updated'
     }
     Write-File $destination $bytes
