@@ -4,7 +4,8 @@
 
 .DESCRIPTION
   For each instance under <qaRoot>: replaces the jars of mods/ and rewrites config/neuralbridge_core-common.toml.
-  For the server, also rewrites eula.txt, server.properties and ops.json. Worlds and saves are never touched.
+  For a client, also sets pauseOnLostFocus:false in options.txt, so that the game keeps running while you use another
+  window. For the server, also rewrites eula.txt, server.properties and ops.json. Worlds and saves are never touched.
 
   Jars copied: NeuralBridge Core + Probe, Lens on clients, the latest jar of each mod found in modJars, and the
   third-party jars of the chosen profile. The mod named by modId is not copied: the Gradle run loads it from source.
@@ -269,6 +270,19 @@ foreach ($name in $selected) {
     foreach ($jar in $jars) { [System.IO.File]::Copy($jar.FullName, (Join-Path $mods $jar.Name), $true) }
 
     Write-Utf8NoBom (Join-Path $cfg 'neuralbridge_core-common.toml') "[mcp_server]`nhost = `"127.0.0.1`"`nport = $($ports[$name])`nexecutionTimeoutSeconds = 120`n"
+
+    if ($name -ne 'server') {
+        # only this line of the options of the game is changed
+        $options = Join-Path $dir 'options.txt'
+        $text = if (Test-Path -LiteralPath $options) { [System.IO.File]::ReadAllText($options) } else { '' }
+        if ($text -match '(?m)^pauseOnLostFocus:') {
+            $text = $text -replace '(?m)^pauseOnLostFocus:[^\r\n]*', 'pauseOnLostFocus:false'
+        } else {
+            if ($text -and -not $text.EndsWith("`n")) { $text += "`n" }
+            $text += "pauseOnLostFocus:false`n"
+        }
+        Write-Utf8NoBom $options $text
+    }
 
     if ($name -eq 'server') {
         Write-Utf8NoBom $eulaPath "eula=true`n"
