@@ -1,0 +1,7 @@
+{
+  "mcpServers": {
+    "nb-server": { "type": "http", "url": "http://127.0.0.1:25580/mcp" },
+    "nb-client1": { "type": "http", "url": "http://127.0.0.1:25581/mcp" },
+    "nb-client2": { "type": "http", "url": "http://127.0.0.1:25582/mcp" }
+  }
+}

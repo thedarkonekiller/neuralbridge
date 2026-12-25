@@ -1,0 +1,40 @@
+{
+  "campaign": {
+    "slug": "examplemod-26-2",
+    "title": "Example Mod, Minecraft 26.2",
+    "mc_version": "26.2",
+    "is_active": true
+  },
+  "cases": [
+    {
+      "category": "Startup",
+      "title": "The mod loads without errors",
+      "description": "Setup: a new creative world.\n\nSteps:\n1. Load the world.\n2. Read logs/latest.log.\n\nExpected: the mod's initialization line is there, no ERROR or exception names the mod, the config file is created with its default values.",
+      "sort_order": 10
+    },
+    {
+      "category": "Blocks",
+      "title": "The generator produces energy from coal",
+      "description": "Setup: one generator, one coal.\n\nSteps:\n1. Place the generator.\n2. Right-click it with the coal.\n3. Wait 100 ticks.\n\nExpected: stored energy goes from 0 to 2000 FE and the coal is consumed.",
+      "sort_order": 20
+    },
+    {
+      "category": "GUI",
+      "title": "Shift-click moves coal into the fuel slot",
+      "description": "Setup: a generator with an empty fuel slot, 16 coal in the inventory.\n\nSteps:\n1. Open the generator.\n2. Shift-click the coal.\n\nExpected: the fuel slot holds 16 coal, none is left in the inventory, no item is lost or duplicated.",
+      "sort_order": 30
+    },
+    {
+      "category": "Rendering",
+      "title": "The generator animates while it works",
+      "description": "Setup: a working generator, a fixed camera in front of it.\n\nSteps:\n1. Capture a sequence of 8 frames, 5 ticks apart.\n2. Repeat with the generator stopped.\n\nExpected: the front face changes between frames while working and stays still when stopped.",
+      "sort_order": 40
+    },
+    {
+      "category": "Multiplayer",
+      "title": "A player out of reach cannot change the redstone mode",
+      "description": "Setup: a dedicated server, one client, a generator.\n\nSteps:\n1. Within reach, open the generator and change the redstone mode: this is the control and it must work.\n2. Send the same packet from 20 blocks away.\n\nExpected: the mode does not change in step 2, and the server logs no exception.",
+      "sort_order": 50
+    }
+  ]
+}

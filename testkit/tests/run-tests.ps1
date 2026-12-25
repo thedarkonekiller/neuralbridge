@@ -6,6 +6,9 @@
   Works with Windows PowerShell 5.1 and PowerShell 7. The scripts under test run in the same edition as this file.
   Exit code 1 if a test fails.
 
+  sheets-match-schema checks the sheet template against the sheet schema. With -Sheets, it also checks your own
+  sheets (every .json of the folder).
+
   The gradle-* tests configure a real ModDevGradle project, so they need Gradle: pass -Gradle, otherwise they are
   reported as SKIP. The first run downloads ModDevGradle unless it is already in the Gradle cache.
 
@@ -13,10 +16,12 @@
   testkit\tests\run-tests.ps1
   testkit\tests\run-tests.ps1 -Only port-busy,eula-required
   testkit\tests\run-tests.ps1 -Gradle C:\my-mod\gradlew.bat
+  testkit\tests\run-tests.ps1 -Only sheets-match-schema -Sheets C:\my-mod\docs\beta-tests
 #>
 param(
     [string[]]$Only,
     [string]$Gradle,
+    [string]$Sheets,
     [string]$ModDevGradleVersion = '2.0.150'
 )
 
@@ -27,6 +32,7 @@ $kit = Split-Path -Parent $PSScriptRoot
 $nbSetup = Join-Path $kit 'scripts/nb-setup.ps1'
 $nbCall = Join-Path $kit 'scripts/nb-call.ps1'
 $gradleScript = Join-Path $kit 'gradle/nb-testkit.gradle'
+$nbInit = Join-Path $kit 'scripts/nb-init.ps1'
 $psExe = (Get-Process -Id $PID).Path
 $tempRoot = Join-Path ([System.IO.Path]::GetTempPath()) ("nb-testkit-" + [guid]::NewGuid().ToString('N').Substring(0, 8))
 Add-Type -AssemblyName System.IO.Compression
@@ -442,6 +448,22 @@ $tests['server-files'] = {
     Assert ((Read-Text $world) -eq 'save') 'the world was modified'
 }
 
+# A client that loses the focus would open the pause menu, and a solo world would stop ticking.
+$tests['client-does-not-pause'] = {
+    $p = New-Project 'pause' (New-Config @{ clients = 2 })
+    $options = Join-Path $p 'qa/client1/options.txt'
+    Write-Text $options "version:4671`nfov:0.5`npauseOnLostFocus:true`nlang:fr_fr`n"
+    Assert-Ok (Invoke-Setup $p @('-Profile', 'bare', '-AcceptEula'))
+    Assert ((Read-Text $options) -ceq "version:4671`nfov:0.5`npauseOnLostFocus:false`nlang:fr_fr`n") "client1 options:`n$(Read-Text $options)"
+    Assert ((Read-Text (Join-Path $p 'qa/client2/options.txt')) -ceq "pauseOnLostFocus:false`n") 'client2 options'
+    Assert (-not (Test-Path -LiteralPath (Join-Path $p 'qa/server/options.txt'))) 'options.txt written for the server'
+
+    # a file of the user without the setting keeps its lines
+    Write-Text $options "fov:0.5"
+    Assert-Ok (Invoke-Setup $p @('-Profile', 'bare', '-Instances', 'client1'))
+    Assert ((Read-Text $options) -ceq "fov:0.5`npauseOnLostFocus:false`n") "client1 options:`n$(Read-Text $options)"
+}
+
 $tests['call-prints-text'] = {
     $accent = 'caf' + [char]0xE9
     foreach ($sse in $false, $true) {
@@ -566,6 +588,288 @@ $tests['gradle-without-moddevgradle'] = {
     $ErrorActionPreference = 'Continue'
     $out = & $Gradle -p $p help --no-daemon --console=plain 2>&1 | Out-String
     Assert-Fails ([pscustomobject]@{ Code = $LASTEXITCODE; Out = $out }) 'after the net.neoforged.moddev plugin'
+}
+
+# ---------------------------------------------------------------- nb-init
+
+function Invoke-Init([string]$target, [string[]]$arguments = @('-ModId', 'mymod', '-MinecraftVersion', '26.2'), [string]$script = $nbInit) {
+    $ErrorActionPreference = 'Continue'
+    $out = & $psExe -NoProfile -ExecutionPolicy Bypass -File $script -Target $target @arguments 2>&1 | Out-String
+    return [pscustomobject]@{ Code = $LASTEXITCODE; Out = $out }
+}
+
+# A mod project as it is before the installation
+function New-Mod([string]$name) {
+    $dir = Join-Path $tempRoot $name
+    Write-Text (Join-Path $dir 'settings.gradle') "rootProject.name = 'sample'`n"
+    Write-Text (Join-Path $dir 'build.gradle') "plugins { id 'net.neoforged.moddev' version '2.0.150' }`n"
+    Write-Text (Join-Path $dir 'src/main/java/MyMod.java') "class MyMod {}`n"
+    return $dir
+}
+
+# One "relative path + content hash" line per file
+function Get-Snapshot([string]$dir) {
+    return @(Get-ChildItem -LiteralPath $dir -Recurse -File -Force | Sort-Object FullName | ForEach-Object {
+        "$($_.FullName.Substring($dir.Length)) $((Get-FileHash -LiteralPath $_.FullName).Hash)"
+    }) -join "`n"
+}
+
+function Read-Mcp([string]$dir) { return (Read-Text (Join-Path $dir '.mcp.json') | ConvertFrom-Json).mcpServers }
+
+function Get-Names($object) { return @($object.PSObject.Properties.Name | Sort-Object) -join ', ' }
+
+$tests['init-idempotent'] = {
+    $p = New-Mod ('init ' + [char]0xE9 + ' [1]')
+    $before = Read-Text (Join-Path $p 'build.gradle')
+    $run = Invoke-Init $p
+    Assert-Ok $run
+    foreach ($file in 'testkit/scripts/nb-setup.ps1', 'testkit/scripts/nb-call.ps1', 'testkit/scripts/nb-init.ps1',
+            'testkit/gradle/nb-testkit.gradle', 'testkit/testkit.schema.json', 'testkit/schemas/test-sheet.schema.json',
+            'testkit/templates/test-sheet.json', 'testkit/templates/results.md', 'testkit/README.md',
+            '.claude/skills/ingame-testing/SKILL.md') {
+        Assert (Test-Path -LiteralPath (Join-Path $p $file)) "not installed: $file"
+    }
+    Assert (-not (Test-Path -LiteralPath (Join-Path $p 'testkit/tests'))) 'the tests of the kit were installed'
+    $config = Read-Text (Join-Path $p 'testkit.json') | ConvertFrom-Json
+    Assert ($config.modId -eq 'mymod' -and $config.minecraftVersion -eq '26.2' -and $config.neuralbridgeJars) "testkit.json: $config"
+    $mcp = Read-Mcp $p
+    Assert ((Get-Names $mcp) -eq 'nb-client1, nb-server') "servers: $(Get-Names $mcp)"
+    Assert ($mcp.'nb-server'.url -eq 'http://127.0.0.1:25580/mcp' -and $mcp.'nb-client1'.url -eq 'http://127.0.0.1:25581/mcp') 'wrong MCP URL'
+    Assert ($mcp.'nb-server'.type -eq 'http') 'MCP type is not http'
+
+    # what the user adds is shown, never written
+    foreach ($text in 'powershell -ExecutionPolicy Bypass -File testkit\scripts\nb-setup.ps1', 'apply from: "$rootDir/testkit/gradle/nb-testkit.gradle"', '## In-game testing (NeuralBridge Test Kit)', 'Minecraft EULA') {
+        Assert ($run.Out.Contains($text)) "output does not show '$text':`n$($run.Out)"
+    }
+    Assert ((Read-Text (Join-Path $p 'build.gradle')) -eq $before) 'build.gradle was modified'
+    Assert (-not (Test-Path -LiteralPath (Join-Path $p 'CLAUDE.md'))) 'CLAUDE.md was written'
+
+    $first = Get-Snapshot $p
+    Assert-Ok (Invoke-Init $p)
+    Assert ((Get-Snapshot $p) -eq $first) "second run changed the project:`n$(Get-Snapshot $p)`nbefore:`n$first"
+    # and the installed copy of the script can be run again too
+    Assert-Ok (Invoke-Init $p -script (Join-Path $p 'testkit/scripts/nb-init.ps1'))
+    Assert ((Get-Snapshot $p) -eq $first) 'run of the installed nb-init changed the project'
+
+    # already applied: say so instead of asking again
+    Write-Text (Join-Path $p 'build.gradle') ($before + "apply from: `"`$rootDir/testkit/gradle/nb-testkit.gradle`"`n")
+    Write-Text (Join-Path $p 'CLAUDE.md') (Read-Text (Join-Path $p 'testkit/templates/CLAUDE-snippet.md'))
+    $run = Invoke-Init $p
+    Assert-Ok $run
+    Assert (-not $run.Out.Contains('apply from:')) "asks again for the Gradle line:`n$($run.Out)"
+    Assert (-not $run.Out.Contains('## In-game testing')) "shows the CLAUDE.md snippet again:`n$($run.Out)"
+}
+
+# The installed kit prepares the instances of the project it was installed in.
+$tests['init-then-setup'] = {
+    $p = New-Mod 'initsetup/mymod'
+    Assert-Ok (Invoke-Init $p)
+    foreach ($m in 'core-26.2-0.2.0', 'probe-26.2-0.5.0', 'lens-26.2-0.4.1') {
+        New-Jar (Join-Path $tempRoot 'initsetup/neuralbridge-jars') "neuralbridge_$m.jar"
+    }
+    $ErrorActionPreference = 'Continue'
+    $out = & $psExe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $p 'testkit/scripts/nb-setup.ps1') -Profile bare -Instances client1 2>&1 | Out-String
+    Assert ($LASTEXITCODE -eq 0) "nb-setup of the installed kit failed:`n$out"
+    Assert-Jars (Join-Path $tempRoot 'initsetup/_qa-run/26.2/client1') $clientNb
+}
+
+$tests['init-keeps-existing'] = {
+    $p = New-Mod 'keeps'
+    # a configuration of the user, saved with a byte order mark
+    $config = '{ "modId": "mymod", "minecraftVersion": "26.2", "neuralbridgeJars": "nb", "clients": 2, "ports": { "server": 25600 } }'
+    [System.IO.File]::WriteAllText((Join-Path $p 'testkit.json'), $config, [System.Text.Encoding]::UTF8)
+    $mcpText = "{`n    `"mcpServers`": {`n        `"mine`": { `"command`": `"x`", `"args`": [`"<a&b>`", `"2026-01-02T03:04:05Z`"] },`n        `"nb-client1`": { `"type`": `"http`", `"url`": `"http://127.0.0.1:9999/mcp`" }`n    }`n}`n"
+    Write-Text (Join-Path $p '.mcp.json') $mcpText
+    Write-Text (Join-Path $p 'CLAUDE.md') "# My rules`n"
+    $kept = 'testkit.json', 'CLAUDE.md', 'build.gradle', 'settings.gradle', 'src/main/java/MyMod.java'
+    $hashes = @($kept | ForEach-Object { (Get-FileHash -LiteralPath (Join-Path $p $_)).Hash }) -join ' '
+
+    $run = Invoke-Init $p @('-ModId', 'other', '-MinecraftVersion', '1.21.1')
+    Assert-Ok $run
+    Assert ((@($kept | ForEach-Object { (Get-FileHash -LiteralPath (Join-Path $p $_)).Hash }) -join ' ') -eq $hashes) 'a file of the mod was modified'
+    $flat = $run.Out -replace '\s+', ' '
+    Assert ($flat.Contains('testkit.json kept') -and $flat.Contains('other') -and $flat.Contains('1.21.1')) "differences not reported:`n$($run.Out)"
+    Assert ($run.Out.Contains('9999')) "the different nb-client1 entry is not reported:`n$($run.Out)"
+
+    $mcp = Read-Mcp $p
+    Assert ((Get-Names $mcp) -eq 'mine, nb-client1, nb-client2, nb-server') "servers: $(Get-Names $mcp)"
+    Assert ($mcp.'nb-client1'.url -eq 'http://127.0.0.1:9999/mcp') 'an existing entry was replaced'
+    Assert ($mcp.'nb-server'.url -eq 'http://127.0.0.1:25600/mcp') 'port of testkit.json ignored'
+    $text = Read-Text (Join-Path $p '.mcp.json')
+    foreach ($line in ($mcpText -split "`n" | Where-Object { $_.Contains('"mine"') -or $_.Contains('nb-client1') })) {
+        Assert ($text.Contains($line)) "existing line rewritten: $line`nfile:`n$text"
+    }
+}
+
+$tests['init-mcp-shapes'] = {
+    $n = 0
+    foreach ($content in '{}', "{`n}`n", '{"other": 1}', '{ "mcpServers": {} }') {
+        $p = New-Mod "shape$($n++)"
+        Write-Text (Join-Path $p '.mcp.json') $content
+        Assert-Ok (Invoke-Init $p)
+        Assert ((Get-Names (Read-Mcp $p)) -eq 'nb-client1, nb-server') "from '$content':`n$(Read-Text (Join-Path $p '.mcp.json'))"
+    }
+}
+
+# A .mcp.json that cannot be merged is left alone, and the entries to add are shown.
+$tests['init-unreadable-mcp'] = {
+    $p = New-Mod 'badmcp'
+    Write-Text (Join-Path $p '.mcp.json') '{ "mcpServers": { // comment'
+    $run = Invoke-Init $p
+    Assert-Ok $run
+    Assert ((Read-Text (Join-Path $p '.mcp.json')) -eq '{ "mcpServers": { // comment') '.mcp.json was modified'
+    Assert ($run.Out.Contains('http://127.0.0.1:25581/mcp')) "entries not shown:`n$($run.Out)"
+    # what is shown can be pasted as the content of an empty "mcpServers"
+    $shown = @($run.Out -split "`r?`n" | Where-Object { $_ -match '^\s+"nb-' }) -join "`n"
+    try { $pasted = "{ $shown }" | ConvertFrom-Json } catch { throw "the entries shown are not valid JSON:`n$shown" }
+    Assert ((Get-Names $pasted) -eq 'nb-client1, nb-server') "shown: $shown"
+
+    # valid JSON that the script will not complete
+    Write-Text (Join-Path $p '.mcp.json') '{ "mcpServers": null }'
+    $run = Invoke-Init $p
+    Assert-Ok $run
+    Assert ((Read-Text (Join-Path $p '.mcp.json')) -eq '{ "mcpServers": null }') '.mcp.json was modified'
+    Assert (($run.Out -replace '\s+', ' ').Contains('left unchanged')) "not reported:`n$($run.Out)"
+}
+
+# A file saved in ANSI would lose its accented characters if it was read as UTF-8 and written back.
+$tests['init-mcp-not-utf8'] = {
+    $p = New-Mod 'ansimcp'
+    $path = Join-Path $p '.mcp.json'
+    $text = '{ "mcpServers": { "mine": { "command": "C:/Andr' + [char]0xE9 + '/x" } } }'
+    [System.IO.File]::WriteAllBytes($path, [System.Text.Encoding]::GetEncoding(28591).GetBytes($text))
+    $before = (Get-FileHash -LiteralPath $path).Hash
+    $run = Invoke-Init $p
+    Assert-Ok $run
+    Assert ((Get-FileHash -LiteralPath $path).Hash -eq $before) '.mcp.json was rewritten'
+    Assert ($run.Out.Contains('http://127.0.0.1:25581/mcp')) "entries not shown:`n$($run.Out)"
+}
+
+# testkit.json and the apply line only work at the root of the Gradle build.
+$tests['init-needs-gradle-root'] = {
+    $p = New-Mod 'multi'
+    Write-Text (Join-Path $p 'app/build.gradle') "plugins { }`n"
+    $before = Get-Snapshot $p
+    Assert-Fails (Invoke-Init (Join-Path $p 'app')) 'settings.gradle'
+    Assert ((Get-Snapshot $p) -eq $before) 'files written outside the root of the build'
+
+    Move-Item -LiteralPath (Join-Path $p 'settings.gradle') -Destination (Join-Path $p 'settings.gradle.kts')
+    Assert-Ok (Invoke-Init $p)
+}
+
+$tests['init-refuses-foreign-folders'] = {
+    $p = New-Mod 'foreign'
+    Write-Text (Join-Path $p 'testkit/README.md') 'my own test kit'
+    $before = Get-Snapshot $p
+    Assert-Fails (Invoke-Init $p) 'testkit'
+    Assert ((Get-Snapshot $p) -eq $before) 'files written although the testkit folder belongs to the mod'
+
+    $n = 0
+    foreach ($content in 'my own skill', "# Mine`nBuilt on top of the NeuralBridge Test Kit.`n") {
+        $p = New-Mod "foreignskill$($n++)"
+        $skill = Join-Path $p '.claude/skills/ingame-testing/SKILL.md'
+        Write-Text $skill $content
+        $run = Invoke-Init $p
+        Assert-Ok $run
+        Assert ((Read-Text $skill) -eq $content) 'a skill of the user was replaced'
+        Assert (($run.Out -replace '\s+', ' ').Contains('not replaced')) "not reported:`n$($run.Out)"
+    }
+}
+
+$tests['init-invalid-arguments'] = {
+    $p = New-Mod 'badargs'
+    $before = Get-Snapshot $p
+    Assert-Fails (Invoke-Init $p @('-ModId', 'My Mod', '-MinecraftVersion', '26.2')) 'My Mod'
+    Assert ((Get-Snapshot $p) -eq $before) 'files written with an invalid modId'
+    Assert-Fails (Invoke-Init (Join-Path $tempRoot 'nowhere')) 'nowhere'
+
+    Write-Text (Join-Path $p 'testkit.json') '{ not json'
+    $before = Get-Snapshot $p
+    Assert-Fails (Invoke-Init $p) 'testkit.json'
+    Assert ((Get-Snapshot $p) -eq $before) 'files written with an invalid testkit.json'
+}
+
+# ---------------------------------------------------------------- test sheets
+
+# The part of JSON Schema used by the sheet schema (Windows PowerShell has no Test-Json). An unknown keyword is an
+# error, so that the schema cannot ask for something this function silently ignores.
+function Get-SchemaErrors($value, $schema, [string]$path = '$') {
+    $known = '$schema', 'title', 'description', 'examples', 'default', 'type', 'required', 'properties',
+        'additionalProperties', 'items', 'minItems', 'minLength', 'maxLength', 'minimum'
+    foreach ($key in $schema.PSObject.Properties.Name) {
+        if ($known -cnotcontains $key) { throw "keyword '$key' of the schema is not checked by this test" }
+    }
+    $ok = switch ($schema.type) {
+        'object' { $value -is [System.Management.Automation.PSCustomObject] }
+        'array' { $value -is [array] }
+        'string' { $value -is [string] }
+        'integer' { $value -is [int] -or $value -is [long] }
+        'boolean' { $value -is [bool] }
+        default { throw "type '$_' is not checked by this test" }
+    }
+    if (-not $ok) { return "$path is not of type $($schema.type)" }
+    switch ($schema.type) {
+        'object' {
+            $names = @($value.PSObject.Properties.Name)
+            foreach ($r in $schema.required) { if ($names -cnotcontains $r) { "$path.$r is missing" } }
+            foreach ($n in $names) {
+                $sub = $schema.properties.PSObject.Properties[$n]
+                if ($sub) { Get-SchemaErrors $value.PSObject.Properties[$n].Value $sub.Value "$path.$n" }
+                elseif ($schema.additionalProperties -eq $false) { "$path.$n is not allowed" }
+            }
+        }
+        'array' {
+            if ($schema.minItems -and $value.Count -lt $schema.minItems) { "$path has less than $($schema.minItems) items" }
+            for ($i = 0; $i -lt $value.Count; $i++) { Get-SchemaErrors $value[$i] $schema.items "$path[$i]" }
+        }
+        'string' {
+            if ($schema.minLength -and $value.Length -lt $schema.minLength) { "$path is too short" }
+            if ($schema.maxLength -and $value.Length -gt $schema.maxLength) { "$path is longer than $($schema.maxLength)" }
+        }
+        'integer' { if ($null -ne $schema.minimum -and $value -lt $schema.minimum) { "$path is below $($schema.minimum)" } }
+    }
+}
+
+$tests['sheets-match-schema'] = {
+    $schema = Read-Text (Join-Path $kit 'schemas/test-sheet.schema.json') | ConvertFrom-Json
+    $template = Read-Text (Join-Path $kit 'templates/test-sheet.json')
+    $errors = @(Get-SchemaErrors ($template | ConvertFrom-Json) $schema)
+    Assert (-not $errors) "templates/test-sheet.json:`n$($errors -join "`n")"
+
+    # the schema does reject broken sheets
+    $broken = $template | ConvertFrom-Json
+    $broken.cases[0].PSObject.Properties.Remove('title')
+    $broken.cases[1].sort_order = 'first'
+    $broken.campaign | Add-Member -NotePropertyName mcversion -NotePropertyValue '26.2'
+    $errors = @(Get-SchemaErrors $broken $schema) -join "`n"
+    foreach ($expected in 'cases[0].title is missing', 'cases[1].sort_order is not of type integer', 'campaign.mcversion is not allowed') {
+        Assert ($errors.Contains($expected)) "not reported: $expected`n$errors"
+    }
+
+    if ($Sheets) {
+        $files = @(Get-ChildItem -LiteralPath $Sheets -Filter '*.json' -File)
+        Assert ($files.Count -gt 0) "no .json in $Sheets"
+        foreach ($file in $files) {
+            $errors = @(Get-SchemaErrors (Read-Text $file.FullName | ConvertFrom-Json) $schema)
+            Assert (-not $errors) "$($file.Name):`n$($errors -join "`n")"
+        }
+        Write-Host "     $($files.Count) sheets of $Sheets checked"
+    }
+}
+
+# Every path the skill names is one the installation creates.
+$tests['skill-frontmatter-and-paths'] = {
+    $skill = Read-Text (Join-Path $kit 'skills/ingame-testing/SKILL.md')
+    Assert ($skill -match '(?s)\A---\r?\n(.*?)\r?\n---\r?\n') 'no frontmatter'
+    $front = $Matches[1]
+    Assert ($front -match '(?m)^name: ingame-testing\s*$') "name: $front"
+    Assert ($front -match '(?m)^description: Use when ') "description: $front"
+    Assert ($front.Length -le 1024) "frontmatter of $($front.Length) characters"
+    $paths = @([regex]::Matches($skill, 'testkit/[\w\-./]+\.(ps1|json|md|gradle)') | ForEach-Object { $_.Value } | Sort-Object -Unique)
+    Assert ($paths.Count -ge 4) "paths named by the skill: $($paths -join ', ')"
+    foreach ($path in $paths) {
+        Assert (Test-Path -LiteralPath (Join-Path (Split-Path -Parent $kit) $path)) "the skill names a missing file: $path"
+    }
 }
 
 # ---------------------------------------------------------------- runner
