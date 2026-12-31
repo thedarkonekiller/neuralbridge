@@ -1,0 +1,16 @@
+# Annonce chaque release sur Discord. Le script est dans thedarkonekiller/.github.
+name: Annonce
+
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+
+jobs:
+  discord:
+    uses: thedarkonekiller/.github/.github/workflows/annonce-discord.yml@main
+    secrets:
+      DISCORD_WEBHOOK_FR: ${{ secrets.DISCORD_WEBHOOK_FR }}
+      DISCORD_WEBHOOK_EN: ${{ secrets.DISCORD_WEBHOOK_EN }}

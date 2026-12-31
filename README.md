@@ -125,6 +125,8 @@ Found a bug or have a feature request? Please open an issue using the provided t
 - [Bug Report](../../issues/new?template=bug_report.yml)
 - [Feature Request](../../issues/new?template=feature_request.yml)
 
+Questions? Ask on [Discord](https://thedok-projects.com/discord), in French or English.
+
 ---
 
 ## License
